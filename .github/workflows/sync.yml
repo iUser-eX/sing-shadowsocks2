@@ -1,0 +1,40 @@
+name: Sync protocol upstreams
+on:
+  schedule:
+    - cron: '13 1 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sync.yml']
+
+permissions:
+  contents: write
+
+concurrency: protocol-mirrors
+
+jobs:
+  sync:
+    if: github.repository == 'iUser-eX/sing-shadowsocks2' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      - name: Fast-forward mirrors and report unreviewed changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags https://github.com/MetaCubeX/sing-shadowsocks2.git refs/heads/dev:refs/remotes/meta/dev
+          git fetch --no-tags https://github.com/SagerNet/sing-shadowsocks2.git refs/heads/dev:refs/remotes/sager/dev
+          git push --atomic origin refs/remotes/meta/dev:refs/heads/dev refs/remotes/sager/dev:refs/heads/sagernet
+          {
+            echo '### MetaCubeX commits outside main'
+            git log --oneline HEAD..meta/dev
+            echo '### SagerNet changes since the reviewed backport'
+            git log --oneline 46f0d2cda3d6a9a90f530889c8a1109b095b090b..sager/dev
+          } >> "$GITHUB_STEP_SUMMARY"
+          git merge-tree --write-tree HEAD meta/dev > /dev/null || {
+            echo '::error::MetaCubeX changes conflict with the reviewed main branch.'
+            exit 1
+          }
