@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"math"
 	mRand "math/rand"
 	"net"
@@ -499,11 +500,18 @@ func (c *clientPacketConn) WritePacket(buffer *buf.Buffer, destination M.Socksad
 }
 
 func (c *clientPacketConn) ReadPacket(buffer *buf.Buffer) (destination M.Socksaddr, err error) {
-	err = c.reader.ReadBuffer(buffer)
-	if err != nil {
-		return
+	start := buffer.Start()
+	for {
+		if err = c.reader.ReadBuffer(buffer); err != nil {
+			return M.Socksaddr{}, err
+		}
+		destination, err = c.readPacket(buffer)
+		if !errors.Is(err, ErrPacketIdNotUnique) {
+			return destination, err
+		}
+		// Discard the rejected datagram, preserving the caller's headroom.
+		buffer.Resize(start, 0)
 	}
-	return c.readPacket(buffer)
 }
 
 func (c *clientPacketConn) readPacket(buffer *buf.Buffer) (destination M.Socksaddr, err error) {
@@ -633,12 +641,11 @@ func (c *clientPacketConn) readPacket(buffer *buf.Buffer) (destination M.Socksad
 }
 
 func (c *clientPacketConn) ReadFrom(p []byte) (n int, addr net.Addr, err error) {
-	n, err = c.reader.Read(p)
+	buffer := buf.With(p)
+	destination, err := c.ReadPacket(buffer)
 	if err != nil {
-		return
+		return 0, nil, err
 	}
-	buffer := buf.As(p[:n])
-	destination, err := c.readPacket(buffer)
 	if destination.IsFqdn() {
 		addr = destination
 	} else {
