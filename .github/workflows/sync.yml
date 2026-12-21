@@ -1,4 +1,6 @@
-name: Sync protocol upstreams
+name: Sync Protocol Upstreams
+run-name: ${{ github.workflow }}
+
 on:
   schedule:
     - cron: '0 */2 * * *'
